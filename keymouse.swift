@@ -1,6 +1,15 @@
 // Moves the mouse pointer from the keyboard, for windows such as macOS permission prompts that ignore keys.
-// hjkl or arrows move (Shift for fine moves), Space or Return clicks and quits, Esc quits.
+// hjkl or arrows move (Shift for fine moves), Space or Return clicks, Esc quits.
+// Running keymouse again quits the copy that is already running.
 import AppKit
+
+let otherInstances = NSWorkspace.shared.runningApplications.filter {
+    $0.executableURL == Bundle.main.executableURL && $0.processIdentifier != getpid()
+}
+if !otherInstances.isEmpty {
+    otherInstances.forEach { kill($0.processIdentifier, SIGTERM) }
+    exit(0)
+}
 
 let directionByKeyCode: [Int64: CGVector] = [
     4: CGVector(dx: -1, dy: 0), 123: CGVector(dx: -1, dy: 0),
@@ -10,16 +19,14 @@ let directionByKeyCode: [Int64: CGVector] = [
 ]
 let clickKeyCodes: Set<Int64> = [36, 49, 76]
 let escapeKeyCode: Int64 = 53
-let idleSecondsBeforeQuit = 30.0
 let ringDiameter: CGFloat = 36
 
 var heldDirectionKeyCodes = Set<Int64>()
 var movingSince = Date()
 var precise = false
-var lastKeyAt = Date()
 var eventTap: CFMachPort?
 
-// Swallow every key while running so nothing reaches the focused app
+// Swallow plain keys while running so they don't reach the focused app
 eventTap = CGEvent.tapCreate(
     tap: .cgSessionEventTap,
     place: .headInsertEventTap,
@@ -31,28 +38,28 @@ eventTap = CGEvent.tapCreate(
             CGEvent.tapEnable(tap: eventTap!, enable: true)
             return Unmanaged.passUnretained(event)
         }
-        lastKeyAt = Date()
         if type == .flagsChanged {
             precise = event.flags.contains(.maskShift)
             return Unmanaged.passUnretained(event)
         }
         let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
-        if type == .keyUp {
-            heldDirectionKeyCodes.remove(keyCode)
-            return nil
+        if type == .keyUp { heldDirectionKeyCodes.remove(keyCode) }
+        // Let shortcuts through, including the one that quits keymouse
+        if !event.flags.isDisjoint(with: [.maskCommand, .maskAlternate, .maskControl]) {
+            return Unmanaged.passUnretained(event)
         }
+        if type == .keyUp { return nil }
         if keyCode == escapeKeyCode { exit(0) }
         if clickKeyCodes.contains(keyCode) {
+            if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 { return nil }
             // Clicks posted inside this callback don't land
             DispatchQueue.main.async {
-                CGEvent.tapEnable(tap: eventTap!, enable: false)
                 let location = CGEvent(source: nil)!.location
                 for mouseType in [CGEventType.leftMouseDown, .leftMouseUp] {
                     CGEvent(mouseEventSource: nil, mouseType: mouseType, mouseCursorPosition: location, mouseButton: .left)!
                         .post(tap: .cghidEventTap)
                     usleep(50_000)
                 }
-                exit(0)
             }
             return nil
         }
@@ -88,7 +95,6 @@ ring.contentView!.layer!.borderColor = NSColor.systemOrange.cgColor
 let primaryScreenHeight = NSScreen.screens[0].frame.height
 
 Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { _ in
-    if Date().timeIntervalSince(lastKeyAt) > idleSecondsBeforeQuit { exit(0) }
     var location = CGEvent(source: nil)!.location
     let direction = heldDirectionKeyCodes.reduce(CGVector.zero) { sum, keyCode in
         CGVector(dx: sum.dx + directionByKeyCode[keyCode]!.dx, dy: sum.dy + directionByKeyCode[keyCode]!.dy)

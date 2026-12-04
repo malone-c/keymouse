@@ -6,16 +6,16 @@ I made it for permission prompts such as "Ghostty would like to use Bluetooth". 
 
 ## Keys
 
-Start keymouse with a shortcut. An orange ring appears around the pointer while it runs.
+Press your shortcut to turn keymouse on, and press it again to turn it off. An orange ring appears around the pointer while it's on.
 
 | Key | Action |
 | --- | --- |
 | `h` `j` `k` `l` or arrow keys | Move the pointer. It speeds up the longer you hold the key |
 | Shift + a move key | Move slowly |
-| Space or Return | Click and quit |
-| Esc | Quit without clicking |
+| Space or Return | Click |
+| Esc | Turn keymouse off |
 
-While it runs, keymouse takes every key you press, so nothing you type reaches other apps. It quits by itself after 30 seconds without a key press.
+While it's on, keymouse keeps plain key presses from reaching other apps. Key presses with Command, Option or Control still go through, so your other shortcuts keep working.
 
 ## Install
 
@@ -31,7 +31,7 @@ Tested on macOS 26.4.
 
 ## Start it with a shortcut
 
-keymouse has no shortcut of its own. Start it from any tool that runs a command on a global shortcut. In [AeroSpace](https://github.com/nikitabobko/AeroSpace), add a binding to `~/.aerospace.toml`:
+keymouse has no shortcut of its own. Start it from any tool that runs a command on a global shortcut. Running keymouse while it's already on turns it off, so one shortcut does both. In [AeroSpace](https://github.com/nikitabobko/AeroSpace), add a binding to `~/.aerospace.toml`:
 
 ```toml
 [mode.main.binding]
