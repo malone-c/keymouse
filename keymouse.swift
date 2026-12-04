@@ -43,13 +43,18 @@ eventTap = CGEvent.tapCreate(
         }
         if keyCode == escapeKeyCode { exit(0) }
         if clickKeyCodes.contains(keyCode) {
-            let location = CGEvent(source: nil)!.location
-            for mouseType in [CGEventType.leftMouseDown, .leftMouseUp] {
-                CGEvent(mouseEventSource: nil, mouseType: mouseType, mouseCursorPosition: location, mouseButton: .left)!
-                    .post(tap: .cghidEventTap)
-                usleep(50_000)
+            // Clicks posted inside this callback don't land
+            DispatchQueue.main.async {
+                CGEvent.tapEnable(tap: eventTap!, enable: false)
+                let location = CGEvent(source: nil)!.location
+                for mouseType in [CGEventType.leftMouseDown, .leftMouseUp] {
+                    CGEvent(mouseEventSource: nil, mouseType: mouseType, mouseCursorPosition: location, mouseButton: .left)!
+                        .post(tap: .cghidEventTap)
+                    usleep(50_000)
+                }
+                exit(0)
             }
-            exit(0)
+            return nil
         }
         if directionByKeyCode[keyCode] != nil {
             if heldDirectionKeyCodes.isEmpty { movingSince = Date() }
