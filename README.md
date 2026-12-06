@@ -11,7 +11,8 @@ Press your shortcut to turn keymouse on, and press it again to turn it off. An o
 | Key | Action |
 | --- | --- |
 | `h` `j` `k` `l` or arrow keys | Move the pointer. It speeds up the longer you hold the key |
-| Shift + a move key | Move slowly |
+| Shift + a move key | Scroll. It speeds up the longer you hold the key |
+| Hold `s` | Move or scroll slowly |
 | Space or Return | Click |
 | Esc | Turn keymouse off |
 
