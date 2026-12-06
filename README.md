@@ -13,10 +13,11 @@ Press your shortcut to turn keymouse on, and press it again to turn it off. An o
 | `h` `j` `k` `l` or arrow keys | Move the pointer. It speeds up the longer you hold the key |
 | Shift + a move key | Scroll. It speeds up the longer you hold the key |
 | Hold `s` | Move or scroll slowly |
-| Space or Return | Click |
+| Space or Return | Click. Hold it down and move to drag |
+| Command, Shift, Option or Control + Return | Click with that key held, e.g. Command-click to open a link in a new tab |
 | Esc | Turn keymouse off |
 
-While it's on, keymouse keeps plain key presses from reaching other apps. Key presses with Command, Option or Control still go through, so your other shortcuts keep working.
+While it's on, keymouse keeps plain key presses from reaching other apps. Key presses with Command, Option or Control still go through, except Return, so your other shortcuts keep working. Other apps don't see you press Shift, so they treat Shift + `j` as a plain scroll.
 
 ## Install
 

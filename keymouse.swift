@@ -1,5 +1,5 @@
 // Moves the mouse pointer from the keyboard, for windows such as macOS permission prompts that ignore keys.
-// hjkl or arrows move, Shift + those scrolls, hold s to go slowly, Space or Return clicks, Esc quits.
+// hjkl or arrows move, Shift + those scrolls, hold s to go slowly, Space or Return clicks (hold to drag), Esc quits.
 // Running keymouse again quits the copy that is already running.
 import AppKit
 
@@ -17,9 +17,12 @@ let directionByKeyCode: [Int64: CGVector] = [
     38: CGVector(dx: 0, dy: 1), 125: CGVector(dx: 0, dy: 1),
     40: CGVector(dx: 0, dy: -1), 126: CGVector(dx: 0, dy: -1),
 ]
-let clickKeyCodes: Set<Int64> = [36, 49, 76]
+let returnKeyCodes: Set<Int64> = [36, 76]
+let clickKeyCodes = returnKeyCodes.union([49])
+let shiftKeyCodes: Set<Int64> = [56, 60]
 let escapeKeyCode: Int64 = 53
 let slowKeyCode: Int64 = 1
+let clickModifiers: CGEventFlags = [.maskCommand, .maskShift, .maskAlternate, .maskControl]
 let ringDiameter: CGFloat = 36
 
 var heldMoveKeyCodes = Set<Int64>()
@@ -27,6 +30,7 @@ var heldScrollKeyCodes = Set<Int64>()
 var movingSince = Date()
 var scrollingSince = Date()
 var slow = false
+var heldMouseButtonFlags: CGEventFlags?
 var eventTap: CFMachPort?
 
 func combinedDirection(of keyCodes: Set<Int64>) -> CGVector {
@@ -35,25 +39,46 @@ func combinedDirection(of keyCodes: Set<Int64>) -> CGVector {
     }
 }
 
+func postMouseButton(_ mouseType: CGEventType, flags: CGEventFlags) {
+    // Mouse events posted inside the key callback don't land
+    DispatchQueue.main.async {
+        let event = CGEvent(
+            mouseEventSource: nil, mouseType: mouseType, mouseCursorPosition: CGEvent(source: nil)!.location,
+            mouseButton: .left)!
+        event.flags = flags
+        event.post(tap: .cghidEventTap)
+    }
+}
+
 // Swallow plain keys while running so they don't reach the focused app
 eventTap = CGEvent.tapCreate(
     tap: .cgSessionEventTap,
     place: .headInsertEventTap,
     options: .defaultTap,
-    eventsOfInterest: CGEventMask((1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)),
+    eventsOfInterest: CGEventMask(
+        (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue) | (1 << CGEventType.flagsChanged.rawValue)),
     callback: { _, type, event, _ in
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             CGEvent.tapEnable(tap: eventTap!, enable: true)
             return Unmanaged.passUnretained(event)
         }
         let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+        // Hide Shift presses, or apps such as Ghostty treat Shift + j as Shift + scroll
+        if type == .flagsChanged {
+            let shiftPressed = shiftKeyCodes.contains(keyCode) && event.flags.contains(.maskShift)
+            return shiftPressed ? nil : Unmanaged.passUnretained(event)
+        }
         if type == .keyUp {
             heldMoveKeyCodes.remove(keyCode)
             heldScrollKeyCodes.remove(keyCode)
             if keyCode == slowKeyCode { slow = false }
+            if clickKeyCodes.contains(keyCode), let flags = heldMouseButtonFlags {
+                postMouseButton(.leftMouseUp, flags: flags)
+                heldMouseButtonFlags = nil
+            }
         }
-        // Let shortcuts through, including the one that quits keymouse
-        if !event.flags.isDisjoint(with: [.maskCommand, .maskAlternate, .maskControl]) {
+        // Let shortcuts through, including the one that quits keymouse, but keep Cmd + Return for Cmd-clicks
+        if !event.flags.isDisjoint(with: [.maskCommand, .maskAlternate, .maskControl]) && !returnKeyCodes.contains(keyCode) {
             return Unmanaged.passUnretained(event)
         }
         if type == .keyUp { return nil }
@@ -61,15 +86,9 @@ eventTap = CGEvent.tapCreate(
         if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 { return nil }
         if keyCode == slowKeyCode { slow = true }
         if clickKeyCodes.contains(keyCode) {
-            // Clicks posted inside this callback don't land
-            DispatchQueue.main.async {
-                let location = CGEvent(source: nil)!.location
-                for mouseType in [CGEventType.leftMouseDown, .leftMouseUp] {
-                    CGEvent(mouseEventSource: nil, mouseType: mouseType, mouseCursorPosition: location, mouseButton: .left)!
-                        .post(tap: .cghidEventTap)
-                    usleep(50_000)
-                }
-            }
+            let flags = event.flags.intersection(clickModifiers)
+            heldMouseButtonFlags = flags
+            postMouseButton(.leftMouseDown, flags: flags)
             return nil
         }
         if directionByKeyCode[keyCode] != nil {
@@ -125,8 +144,11 @@ Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { _ in
                 x: min(max(target.x, bounds.minX), bounds.maxX - 1), y: min(max(target.y, bounds.minY), bounds.maxY - 1))
         }
         location = target
-        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: location, mouseButton: .left)!
-            .post(tap: .cghidEventTap)
+        let move = CGEvent(
+            mouseEventSource: nil, mouseType: heldMouseButtonFlags == nil ? .mouseMoved : .leftMouseDragged,
+            mouseCursorPosition: location, mouseButton: .left)!
+        move.flags = heldMouseButtonFlags ?? []
+        move.post(tap: .cghidEventTap)
     }
     let scrollDirection = combinedDirection(of: heldScrollKeyCodes)
     if scrollDirection != .zero {
