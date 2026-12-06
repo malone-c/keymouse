@@ -6,7 +6,7 @@ I made it for permission prompts such as "Ghostty would like to use Bluetooth". 
 
 ## Keys
 
-Press your shortcut to turn keymouse on, and press it again to turn it off. An orange ring appears around the pointer while it's on.
+keymouse runs in the background. Press Control + Option + M to turn it on, and press it again to turn it off. An orange ring appears around the pointer while it's on.
 
 | Key | Action |
 | --- | --- |
@@ -26,25 +26,66 @@ You need the Xcode Command Line Tools for `swiftc`. Install them with `xcode-sel
 ```shell
 git clone https://github.com/malone-c/keymouse.git
 cd keymouse
+mkdir -p ~/.local/bin
 swiftc -O keymouse.swift -o ~/.local/bin/keymouse
+```
+
+Then make it start when you log in, turned off, and start it now:
+
+```shell
+mkdir -p ~/Library/LaunchAgents
+cat > ~/Library/LaunchAgents/io.github.malone-c.keymouse.plist <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>io.github.malone-c.keymouse</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>$HOME/.local/bin/keymouse</string>
+        <string>--background</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+</dict>
+</plist>
+EOF
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.github.malone-c.keymouse.plist
+```
+
+To stop it and keep it from starting at login:
+
+```shell
+launchctl bootout gui/$(id -u)/io.github.malone-c.keymouse
+rm ~/Library/LaunchAgents/io.github.malone-c.keymouse.plist
 ```
 
 Tested on macOS 26.4.
 
-## Start it with a shortcut
+## Permissions
 
-keymouse has no shortcut of its own. Start it from any tool that runs a command on a global shortcut. Running keymouse while it's already on turns it off, so one shortcut does both. In [AeroSpace](https://github.com/nikitabobko/AeroSpace), add a binding to `~/.aerospace.toml`:
+keymouse needs Accessibility permission to read keys and send clicks. The first time it starts, macOS asks you to give it that permission in System Settings → Privacy & Security → Accessibility. Turn keymouse on in that list, and it starts working.
+
+If keymouse stops responding after you rebuild it, remove it from the Accessibility list and add it again. macOS gives the permission to one exact build.
+
+## Use your own shortcut
+
+Running `keymouse` while it's already running turns it on or off. So any tool that runs a command on a global shortcut can control it, and starts it if it isn't running yet. In [AeroSpace](https://github.com/nikitabobko/AeroSpace), add a binding to `~/.aerospace.toml`:
 
 ```toml
 [mode.main.binding]
 alt-shift-m = 'exec-and-forget ~/.local/bin/keymouse'
 ```
 
-## Permissions
+A program uses the permissions of the app that started it. If your shortcut tool already has Accessibility permission, as AeroSpace does, keymouse started this way needs no permission of its own.
 
-keymouse needs Accessibility permission to read keys and send clicks. On macOS, a program uses the permissions of the app that started it. If your shortcut tool already has Accessibility permission, as AeroSpace does, keymouse needs nothing more. Otherwise, add the app that starts keymouse in System Settings → Privacy & Security → Accessibility.
-
-Without the permission, keymouse prints `keymouse: no Accessibility permission for this process` and exits.
+To change the built-in shortcut instead, edit `toggleShortcutKeyCode` and `toggleShortcutModifiers` in `keymouse.swift` and rebuild.
 
 ## Why permission prompts ignore the keyboard
 
