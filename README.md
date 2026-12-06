@@ -1,6 +1,6 @@
 # keymouse
 
-Move the mouse pointer and click with the keyboard on macOS.
+Move the mouse pointer, click and scroll with the keyboard on macOS.
 
 I made it for permission prompts such as "Ghostty would like to use Bluetooth". You can only answer those with the mouse.
 

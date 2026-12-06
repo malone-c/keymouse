@@ -1,5 +1,5 @@
 // Moves the mouse pointer from the keyboard, for windows such as macOS permission prompts that ignore keys.
-// hjkl or arrows move (Shift for fine moves), Space or Return clicks, Esc quits.
+// hjkl or arrows move, Shift + those scrolls, hold s to go slowly, Space or Return clicks, Esc quits.
 // Running keymouse again quits the copy that is already running.
 import AppKit
 
@@ -19,39 +19,48 @@ let directionByKeyCode: [Int64: CGVector] = [
 ]
 let clickKeyCodes: Set<Int64> = [36, 49, 76]
 let escapeKeyCode: Int64 = 53
+let slowKeyCode: Int64 = 1
 let ringDiameter: CGFloat = 36
 
-var heldDirectionKeyCodes = Set<Int64>()
+var heldMoveKeyCodes = Set<Int64>()
+var heldScrollKeyCodes = Set<Int64>()
 var movingSince = Date()
-var precise = false
+var scrollingSince = Date()
+var slow = false
 var eventTap: CFMachPort?
+
+func combinedDirection(of keyCodes: Set<Int64>) -> CGVector {
+    keyCodes.reduce(CGVector.zero) { sum, keyCode in
+        CGVector(dx: sum.dx + directionByKeyCode[keyCode]!.dx, dy: sum.dy + directionByKeyCode[keyCode]!.dy)
+    }
+}
 
 // Swallow plain keys while running so they don't reach the focused app
 eventTap = CGEvent.tapCreate(
     tap: .cgSessionEventTap,
     place: .headInsertEventTap,
     options: .defaultTap,
-    eventsOfInterest: CGEventMask(
-        (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue) | (1 << CGEventType.flagsChanged.rawValue)),
+    eventsOfInterest: CGEventMask((1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)),
     callback: { _, type, event, _ in
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             CGEvent.tapEnable(tap: eventTap!, enable: true)
             return Unmanaged.passUnretained(event)
         }
-        if type == .flagsChanged {
-            precise = event.flags.contains(.maskShift)
-            return Unmanaged.passUnretained(event)
-        }
         let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
-        if type == .keyUp { heldDirectionKeyCodes.remove(keyCode) }
+        if type == .keyUp {
+            heldMoveKeyCodes.remove(keyCode)
+            heldScrollKeyCodes.remove(keyCode)
+            if keyCode == slowKeyCode { slow = false }
+        }
         // Let shortcuts through, including the one that quits keymouse
         if !event.flags.isDisjoint(with: [.maskCommand, .maskAlternate, .maskControl]) {
             return Unmanaged.passUnretained(event)
         }
         if type == .keyUp { return nil }
         if keyCode == escapeKeyCode { exit(0) }
+        if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 { return nil }
+        if keyCode == slowKeyCode { slow = true }
         if clickKeyCodes.contains(keyCode) {
-            if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 { return nil }
             // Clicks posted inside this callback don't land
             DispatchQueue.main.async {
                 let location = CGEvent(source: nil)!.location
@@ -64,8 +73,13 @@ eventTap = CGEvent.tapCreate(
             return nil
         }
         if directionByKeyCode[keyCode] != nil {
-            if heldDirectionKeyCodes.isEmpty { movingSince = Date() }
-            heldDirectionKeyCodes.insert(keyCode)
+            if event.flags.contains(.maskShift) {
+                if heldScrollKeyCodes.isEmpty { scrollingSince = Date() }
+                heldScrollKeyCodes.insert(keyCode)
+            } else {
+                if heldMoveKeyCodes.isEmpty { movingSince = Date() }
+                heldMoveKeyCodes.insert(keyCode)
+            }
         }
         return nil
     },
@@ -96,12 +110,10 @@ let primaryScreenHeight = NSScreen.screens[0].frame.height
 
 Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { _ in
     var location = CGEvent(source: nil)!.location
-    let direction = heldDirectionKeyCodes.reduce(CGVector.zero) { sum, keyCode in
-        CGVector(dx: sum.dx + directionByKeyCode[keyCode]!.dx, dy: sum.dy + directionByKeyCode[keyCode]!.dy)
-    }
-    if direction != .zero {
-        let speed = precise ? 2 : min(40, 4 + 60 * Date().timeIntervalSince(movingSince))
-        var target = CGPoint(x: location.x + direction.dx * speed, y: location.y + direction.dy * speed)
+    let moveDirection = combinedDirection(of: heldMoveKeyCodes)
+    if moveDirection != .zero {
+        let speed = slow ? 2 : min(40, 4 + 60 * Date().timeIntervalSince(movingSince))
+        var target = CGPoint(x: location.x + moveDirection.dx * speed, y: location.y + moveDirection.dy * speed)
         // Clamp to the current display when the move would leave every display
         var displayID: CGDirectDisplayID = 0
         var displayCount: UInt32 = 0
@@ -115,6 +127,17 @@ Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { _ in
         location = target
         CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: location, mouseButton: .left)!
             .post(tap: .cghidEventTap)
+    }
+    let scrollDirection = combinedDirection(of: heldScrollKeyCodes)
+    if scrollDirection != .zero {
+        let speed = slow ? 2 : min(60, 8 + 80 * Date().timeIntervalSince(scrollingSince))
+        // Negative wheel values scroll down and right
+        let scroll = CGEvent(
+            scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
+            wheel1: Int32(-scrollDirection.dy * speed), wheel2: Int32(-scrollDirection.dx * speed), wheel3: 0)!
+        // The held Shift would make apps scroll sideways
+        scroll.flags = []
+        scroll.post(tap: .cghidEventTap)
     }
     MainActor.assumeIsolated {
         ring.setFrameOrigin(NSPoint(x: location.x - ringDiameter / 2, y: primaryScreenHeight - location.y - ringDiameter / 2))
